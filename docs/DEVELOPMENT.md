@@ -166,10 +166,10 @@ DSH 是 Cordis 插件内核：
 | npm | 0.6.0 起由 `publish.yml` 自动发布（tag/Release 触发 + provenance）；1.0.2 起补齐仓库 `NPM_TOKEN` secret 后链路畅通（此前 v1.0.1 曾因缺 secret 发布失败未察觉），跨版本内容见 CHANGELOG |
 | topics | `dsh`, `dsh-plugin`, `deepseek-harness`, `office` 等 |
 | CI | `pnpm run check` node 20/22 矩阵 + `real-composition`（真实包组合 E2E，阻塞）+ `compat-next`（`next` 线前瞻，非阻塞），全绿 |
-| tag | `v0.1.0` ~ `v1.0.8` |
+| tag | `v0.1.0` ~ `v1.0.9` |
 | awesome-dsh-plugin | PR #405 已合并 |
 | dsh-market | 随 awesome 列表同步 |
-| dsh-hub / Atlas | 未收录，候选 entry 在 `docs/hub-registration.md`（1.0.8 已刷新，提交动作待维护者） |
+| dsh-hub / Atlas | 未收录，候选 entry 在 `docs/hub-registration.md`（1.0.9 已刷新，提交动作待维护者） |
 | DSH Store (AI-Scarlett) | 自动收录于 0.1.0；0.5.0 更新因运行时字节上限暂缓（#334）；0.6.0 去内联化后达标（单文件 90.6 kB / 总量 101.6 kB），推送后等其 8 小时周期自动复检 |
 
 ## 7. 安装方式

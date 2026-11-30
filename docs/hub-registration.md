@@ -60,7 +60,7 @@ maintainer reference only.
   "kind": "extension",
   "tags": ["office", "word", "excel", "powerpoint", "tools"],
   "author": { "name": "kw78", "url": "https://github.com/kw78" },
-  "version": "1.0.8",
+  "version": "1.0.9",
   "license": "MIT",
   "source": {
     "repository": "https://github.com/kw78/dsh-office-tools",
@@ -78,7 +78,7 @@ maintainer reference only.
       "installScripts": "none (no preinstall/install/postinstall)",
       "runtimeDependencies": "none (all code bundled into lib/index.js)",
       "provenance": "npm --provenance via GitHub Actions OIDC (publish.yml)",
-      "ciMatrix": "node 20/22; DSH 0.1.2-rc.1, 0.2.0-rc.1, 0.2.1-rc.3"
+      "ciMatrix": "node 20/22; DSH 0.1.2-rc.1, 0.2.0-rc.1, 0.2.1-rc.3, 0.2.2-rc.5"
     }
   },
   "listing": {

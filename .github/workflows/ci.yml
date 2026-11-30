@@ -32,11 +32,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
 
-  # Real-package composition E2E: boots a genuine cordis context from the
-  # devDependency line (sandbox-policy + fs-sandbox + tools) and drives all
-  # eight tools through the real write fence. The vitest doubles cannot catch
-  # cross-package API drift (that is exactly how the 1.0.2 sandboxPolicy bug
-  # slipped through) — this job can.
+  # Real-package composition E2E: boots a genuine cordis context from each
+  # matrix row's target DSH line (sandbox-policy + fs-sandbox + tools) and
+  # drives all eight tools through the real write fence. The vitest doubles
+  # cannot catch cross-package API drift (that is exactly how the 1.0.2
+  # sandboxPolicy bug slipped through) — this job can.
   real-composition:
     runs-on: ubuntu-latest
     strategy:
@@ -45,10 +45,13 @@ jobs:
         # compatibility-matrix:start
         include:
           - dsh-version: '0.1.2-rc.1'
+            cordis-version: '4.0.2'
           - dsh-version: '0.2.0-rc.1'
             cordis-version: '4.0.4'
           - dsh-version: '0.2.1-rc.3'
             cordis-version: '4.0.5'
+          - dsh-version: '0.2.2-rc.5'
+            cordis-version: '4.1.0'
         # compatibility-matrix:end
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +62,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install the target DSH line
-        if: matrix.dsh-version != '0.1.2-rc.1'
         env:
           DSH_TARGET: ${{ matrix.dsh-version }}
         run: >-
