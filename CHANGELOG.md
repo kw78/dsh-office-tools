@@ -11,7 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - **The development baseline moves to DSH `0.2.2-rc.5` / cordis `4.1.0`** (was `0.1.2-rc.1` / `4.0.2`). The 0.2.1 → 0.2.2 API surface needed no source changes; all 85 unit tests and the real-composition E2E pass on the new line.
-- **Every `real-composition` row now installs its own target line.** The 0.1.2-rc.1 row used to skip installation and silently test the devDependency line; with the baseline moved that would have stopped exercising 0.1.2 entirely. Each row now pins its DSH version and matching cordis (`4.0.2`, `4.0.4`, `4.0.5`, `4.1.0`).
+- **Every `real-composition` row now installs its own target line.** The 0.1.2-rc.1 row used to skip installation and silently test the devDependency line; with the baseline moved that would have stopped exercising 0.1.2 entirely. Each row now pins its DSH version and matching cordis (`4.0.2`, `4.0.4`, `4.0.5`, `4.1.0`) and resolves from a clean tree (`node_modules` and the committed lockfile are dropped first), because reusing the lockfile leaves transitive peers such as `dsh-fs-local` on 0.2.2 and mixes APIs across lines.
 
 ## [1.0.8] - 2026-10-26
 

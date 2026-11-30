@@ -60,17 +60,20 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      # Resolve the target line from a clean tree: reusing the committed
+      # lockfile leaves transitive peers (dsh-fs-local, dsh-brand, ...) on the
+      # development baseline, mixing APIs across DSH lines.
       - name: Install the target DSH line
         env:
           DSH_TARGET: ${{ matrix.dsh-version }}
-        run: >-
-          pnpm add -D @deepseek-ai/cordis@${{ matrix.cordis-version }} @deepseek-ai/dsh-agent@${DSH_TARGET}
-          @deepseek-ai/dsh-fs@${DSH_TARGET} @deepseek-ai/dsh-fs-sandbox@${DSH_TARGET}
-          @deepseek-ai/dsh-llm@${DSH_TARGET} @deepseek-ai/dsh-session@${DSH_TARGET}
-          @deepseek-ai/dsh-sandbox@${DSH_TARGET} @deepseek-ai/dsh-sandbox-policy@${DSH_TARGET}
-          @deepseek-ai/dsh-session-projection@${DSH_TARGET} @deepseek-ai/dsh-tools@${DSH_TARGET}
-          --registry https://registry.npmjs.org
+        run: |
+          rm -rf node_modules pnpm-lock.yaml
+          pnpm add -D @deepseek-ai/cordis@${{ matrix.cordis-version }} @deepseek-ai/dsh-agent@${DSH_TARGET} \
+            @deepseek-ai/dsh-fs@${DSH_TARGET} @deepseek-ai/dsh-fs-sandbox@${DSH_TARGET} \
+            @deepseek-ai/dsh-llm@${DSH_TARGET} @deepseek-ai/dsh-session@${DSH_TARGET} \
+            @deepseek-ai/dsh-sandbox@${DSH_TARGET} @deepseek-ai/dsh-sandbox-policy@${DSH_TARGET} \
+            @deepseek-ai/dsh-session-projection@${DSH_TARGET} @deepseek-ai/dsh-tools@${DSH_TARGET} \
+            --registry https://registry.npmjs.org
       - run: pnpm run check
       - run: pnpm run test:e2e
 
