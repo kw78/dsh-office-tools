@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { ToolRuntime, assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import { apply, Config } from '../src/index.ts'
 import { resolveOfficePath } from '../src/fschannel.ts'
@@ -46,8 +47,12 @@ describe('tool registration', () => {
     context.provide('systemPrompt', { tools() {}, section() {} })
     context.provide('fs', testFileSystem())
     new ToolRuntime(context)
+    // 0.3.0 root registries: ctx.tools.getAll() reads the selected root, so
+    // mount a native root and assert on its entries.
+    const root = new NativeToolRegistry()
+    context.tools.setRoot(root)
     apply(context)
-    expect(context.tools.schemas().map(schema => schema.name).sort()).toEqual([
+    expect(root.getAll().map(tool => tool.name).sort()).toEqual([
       'excel_create',
       'excel_read',
       'excel_update',
@@ -87,8 +92,10 @@ describe('enablePptTools config switch', () => {
     context.provide('systemPrompt', { tools() {}, section() {} })
     context.provide('fs', testFileSystem())
     new ToolRuntime(context)
+    const root = new NativeToolRegistry()
+    context.tools.setRoot(root)
     apply(context, { enablePptTools: false })
-    expect(context.tools.schemas().map(schema => schema.name).sort()).toEqual([
+    expect(root.getAll().map(tool => tool.name).sort()).toEqual([
       'excel_create',
       'excel_read',
       'excel_update',

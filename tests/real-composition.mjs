@@ -5,6 +5,7 @@
  * genuine Cordis context from the repo's devDependencies — the REAL
  * deployment packages:
  *
+ *   PersistedSessionDataService (@deepseek-ai/dsh-session-data-persisted)
  *   SessionProjectionRegistry (@deepseek-ai/dsh-session-projection)
  *   SandboxPolicyService      (@deepseek-ai/dsh-sandbox-policy, workspace-write,
  *                             deployment workspaceRoot deliberately ELSEWHERE)
@@ -17,6 +18,11 @@
  * write fenced by the deployment default must fail, so this run proves the
  * plugin passes the per-call session policy through to writeText.
  *
+ * 0.3.x note: the projection registry injects `sessionData`, so the chain is
+ * sessionData → sessionProjections → sandboxPolicy → fs. The fake session is
+ * real empty-log data from `sessionData.create()`, whose `readonlyView()`
+ * keys the state cells — a hand-shaped stub without it mounts nothing.
+ *
  * Run after `pnpm run build` (the script imports the built artifact):
  *   pnpm run test:e2e
  */
@@ -25,6 +31,7 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { env, platform } from 'node:process'
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SandboxedFileSystem from '@deepseek-ai/dsh-fs-sandbox'
@@ -57,6 +64,7 @@ try {
     context() {},
     getContextOrder() { return 0 },
   })
+  ctx.plugin(PersistedSessionDataService)
   ctx.plugin(SessionProjectionRegistry)
   ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deployRoot })
   ctx.plugin(SandboxedFileSystem, { cwd: deployRoot })
@@ -83,28 +91,28 @@ try {
   // several cordis fiber ticks; wait for it before driving tools.
   const deadline = Date.now() + 10_000
   for (;;) {
+    const fs = ctx.get('fs')
     const ready = definitions.size === 8
-      && ctx.get('fs') !== undefined && ctx.fs.sandboxMode === 'workspace-write'
+      && fs !== undefined && fs.sandboxMode === 'workspace-write'
       && ctx.get('sandboxPolicy') !== undefined
     if (ready || Date.now() > deadline) break
     await new Promise(resolve => setTimeout(resolve, 20))
   }
   if (definitions.size !== 8) throw new Error(`only ${definitions.size} tools registered (services: fs=${ctx.get('fs') !== undefined}, policy=${ctx.get('sandboxPolicy') !== undefined})`)
+  if (ctx.get('fs') === undefined) {
+    throw new Error(`services never mounted (sessionData=${ctx.get('sessionData') !== undefined}, projections=${ctx.get('sessionProjections') !== undefined}, policy=${ctx.get('sandboxPolicy') !== undefined})`)
+  }
 
+  // Real empty-log session data: the projection fold keys its state cells by
+  // readonlyView(), so a hand-shaped stub would fold nothing and resolve()
+  // would fall back to the deployment root instead of the session workspace.
+  const session = await ctx.sessionData.create('e2e-session', { cwd: sessionRoot })
   const exec = {
     signal: new AbortController().signal,
     agent: {
-      // Minimal Session shape for the projection fold: an empty event log
-      // means no sandbox/mode override, so resolve() falls to the deployment
-      // default mode with the session cwd as the workspace root.
-      session: {
-        id: 'e2e-session',
-        header: { cwd: sessionRoot },
-        inheritedEventCount: 0,
-        seq: 0,
-        snapshotEvents: () => [],
-        eventAt: (seq) => ({ seq, type: 'e2e/noop', data: {} }),
-      },
+      // Empty log: no sandbox/mode override, so resolve() falls to the
+      // deployment default mode with the session cwd as the workspace root.
+      session,
     },
     callId: 'e2e-call',
     name: 'e2e',

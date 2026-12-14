@@ -16,7 +16,9 @@ test('every declared DSH release satisfies the host peer gate (#6)', () => {
     expect(manifest.dshWorkshop.compatibility.dshVersions).toContain(release)
   }
   expect(plugin.version).toBe(manifest.version)
-  expect(semver.satisfies('0.3.0-rc.1', manifest.peerDependencies['@deepseek-ai/dsh-fs'], { includePrerelease: true })).toBe(false)
+  expect(semver.satisfies('0.3.0-rc.1', manifest.peerDependencies['@deepseek-ai/dsh-fs'], { includePrerelease: true })).toBe(true)
+  expect(semver.satisfies('0.3.0-rc.1', manifest.peerDependencies['@deepseek-ai/dsh-fs'])).toBe(true)
+  expect(semver.satisfies('0.3.0', manifest.peerDependencies['@deepseek-ai/dsh-fs'], { includePrerelease: true })).toBe(true)
 })
 
 test('every compatible release is accepted under default semver', () => {
