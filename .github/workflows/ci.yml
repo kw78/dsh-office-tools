@@ -52,6 +52,8 @@ jobs:
             cordis-version: '4.0.5'
           - dsh-version: '0.2.2-rc.5'
             cordis-version: '4.1.0'
+          - dsh-version: '0.3.0-rc.1'
+            cordis-version: '4.2.0'
         # compatibility-matrix:end
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +74,7 @@ jobs:
             @deepseek-ai/dsh-fs@${DSH_TARGET} @deepseek-ai/dsh-fs-sandbox@${DSH_TARGET} \
             @deepseek-ai/dsh-llm@${DSH_TARGET} @deepseek-ai/dsh-session@${DSH_TARGET} \
             @deepseek-ai/dsh-sandbox@${DSH_TARGET} @deepseek-ai/dsh-sandbox-policy@${DSH_TARGET} \
+            @deepseek-ai/dsh-session-data-persisted@${DSH_TARGET} \
             @deepseek-ai/dsh-session-projection@${DSH_TARGET} @deepseek-ai/dsh-tools@${DSH_TARGET} \
             --registry https://registry.npmjs.org
       - run: pnpm run check
