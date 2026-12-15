@@ -31,6 +31,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: pnpm run test:e2e
 
   # Real-package composition E2E: boots a genuine cordis context from each
   # matrix row's target DSH line (sandbox-policy + fs-sandbox + tools) and
@@ -52,6 +53,8 @@ jobs:
             cordis-version: '4.0.5'
           - dsh-version: '0.2.2-rc.5'
             cordis-version: '4.1.0'
+          - dsh-version: '0.3.0-rc.2'
+            cordis-version: '4.2.0'
           - dsh-version: '0.3.0-rc.3'
             cordis-version: '4.2.1'
         # compatibility-matrix:end
@@ -70,12 +73,30 @@ jobs:
           DSH_TARGET: ${{ matrix.dsh-version }}
         run: |
           rm -rf node_modules pnpm-lock.yaml
-          pnpm add -D @deepseek-ai/cordis@${{ matrix.cordis-version }} @deepseek-ai/dsh-agent@${DSH_TARGET} \
+          # Do not retain 0.3 session services from the development baseline
+          # while resolving an older target or rc.2. Matching 0.3 services
+          # are installed in the next step.
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            delete pkg.devDependencies['@deepseek-ai/dsh-session-data-persisted'];
+            delete pkg.devDependencies['@deepseek-ai/dsh-session-store'];
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          "
+          pnpm add -D --save-exact @deepseek-ai/cordis@${{ matrix.cordis-version }} @deepseek-ai/dsh-agent@${DSH_TARGET} \
             @deepseek-ai/dsh-fs@${DSH_TARGET} @deepseek-ai/dsh-fs-sandbox@${DSH_TARGET} \
             @deepseek-ai/dsh-llm@${DSH_TARGET} @deepseek-ai/dsh-session@${DSH_TARGET} \
             @deepseek-ai/dsh-sandbox@${DSH_TARGET} @deepseek-ai/dsh-sandbox-policy@${DSH_TARGET} \
             @deepseek-ai/dsh-session-projection@${DSH_TARGET} @deepseek-ai/dsh-tools@${DSH_TARGET} \
             --registry https://registry.npmjs.org
+      # 0.3 projections require sessionData; use real services in the E2E,
+      # rather than stubbing projection state or bypassing tool dispatch.
+      - name: Install session-data services for DSH 0.3
+        if: startsWith(matrix.dsh-version, '0.3.')
+        run: >-
+          pnpm add -D --save-exact @deepseek-ai/dsh-session-data-persisted@${{ matrix.dsh-version }}
+          @deepseek-ai/dsh-session-store@${{ matrix.dsh-version }}
+          --registry https://registry.npmjs.org
       - run: pnpm run check
       - run: pnpm run test:e2e
 
@@ -98,6 +119,7 @@ jobs:
           @deepseek-ai/dsh-sandbox@next @deepseek-ai/dsh-sandbox-policy@next
           @deepseek-ai/dsh-session-projection@next @deepseek-ai/dsh-tools@next
           @deepseek-ai/dsh-agent@next @deepseek-ai/dsh-llm@next @deepseek-ai/dsh-session@next
+          @deepseek-ai/dsh-session-data-persisted@next @deepseek-ai/dsh-session-store@next
           --registry https://registry.npmjs.org
       - run: pnpm run build
       - run: pnpm run test:e2e

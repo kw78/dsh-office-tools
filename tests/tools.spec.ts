@@ -3,61 +3,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { ToolRuntime, assertSupportedJsonSchema, type ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { apply, Config } from '../src/index.ts'
+import { assertSupportedJsonSchema, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { apply, Config, inject } from '../src/index.ts'
 import { resolveOfficePath } from '../src/fschannel.ts'
 import { execFor, mountTools, run, testFileSystem } from './harness.ts'
+import { mountRuntime, toolNames } from './runtime.mjs'
 
 interface ToolRegistryLike {
   register(definition: ToolDefinition): () => void
-}
-
-interface RegistryView {
-  get(name: string): ToolDefinition | undefined
-  getAll(): readonly ToolDefinition[]
-}
-
-/** Real ToolRuntime; works with both the pre-0.3 schemas() query and 0.3's selected root. */
-function realRuntime() {
-  const context = new Context()
-  context.provide('systemPrompt', { tools() {}, section() {} })
-  context.provide('fs', testFileSystem())
-  new ToolRuntime(context)
-  const tools = context.tools as unknown as {
-    setRoot?: (registry: unknown) => () => void
-    schemas?: () => Array<{ name: string }>
-  }
-  let names: () => string[]
-  if (typeof tools.setRoot === 'function') {
-    const sources: RegistryView[] = []
-    const root = {
-      register() {
-        throw new Error('tools register through ctx.tools, not directly in the root')
-      },
-      include(source: RegistryView) {
-        sources.push(source)
-        return () => {
-          const index = sources.indexOf(source)
-          if (index >= 0) sources.splice(index, 1)
-        }
-      },
-      get(name: string) {
-        for (const source of sources) {
-          const tool = source.get(name)
-          if (tool !== undefined) return tool
-        }
-        return undefined
-      },
-      getAll() {
-        return sources.flatMap(source => source.getAll())
-      },
-    }
-    tools.setRoot(root)
-    names = () => root.getAll().map(tool => tool.name).sort()
-  } else {
-    names = () => (tools.schemas?.() ?? []).map(schema => schema.name).sort()
-  }
-  return { context, names }
 }
 
 interface AgentLike {
@@ -89,10 +42,13 @@ describe('tool registration', () => {
     }
   })
 
-  test('registers against the real dsh-tools runtime', () => {
-    const { context, names } = realRuntime()
-    apply(context)
-    expect(names()).toEqual([
+  test('registers against the real dsh-tools runtime', async () => {
+    const context = new Context()
+    context.provide('systemPrompt', { tools() {}, section() {} })
+    context.provide('fs', testFileSystem())
+    await mountRuntime(context)
+    const fiber = await context.plugin({ apply, inject })
+    expect(toolNames(context.tools)).toEqual([
       'excel_create',
       'excel_read',
       'excel_update',
@@ -102,6 +58,8 @@ describe('tool registration', () => {
       'word_read',
       'word_update',
     ])
+    await fiber.dispose()
+    expect(toolNames(context.tools)).toEqual([])
   })
 })
 
@@ -127,10 +85,13 @@ describe('enablePptTools config switch', () => {
     }
   })
 
-  test('real runtime honors enablePptTools: false', () => {
-    const { context, names } = realRuntime()
-    apply(context, { enablePptTools: false })
-    expect(names()).toEqual([
+  test('real runtime honors enablePptTools: false', async () => {
+    const context = new Context()
+    context.provide('systemPrompt', { tools() {}, section() {} })
+    context.provide('fs', testFileSystem())
+    await mountRuntime(context)
+    const fiber = await context.plugin({ apply, inject }, { enablePptTools: false })
+    expect(toolNames(context.tools)).toEqual([
       'excel_create',
       'excel_read',
       'excel_update',
@@ -138,6 +99,8 @@ describe('enablePptTools config switch', () => {
       'word_read',
       'word_update',
     ])
+    await fiber.dispose()
+    expect(toolNames(context.tools)).toEqual([])
   })
 
   test('word and excel tools stay fully functional with ppt tools disabled', async () => {
