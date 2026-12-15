@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- DSH `0.3.0-rc.2` compatibility, with a real-composition CI row using Cordis `4.2.0`. Existing compatibility ranges and the `0.2.2-rc.5` development baseline are retained.
+
+### Changed
+
+- Cross-version registration tests mount a native root registry on DSH 0.3 and keep the legacy runtime on older releases.
+- The DSH 0.3 E2E uses the real session-data provider and Session implementation, dispatches all eight tools through `ctx.tools.execute()`, and checks that a read-only session rejects writes while retaining reads. CI installs the matching test-only session services.
+- Generated compatibility notes no longer hardcode that every DSH 0.3 release is unsupported. Office runtime code, tool arguments, and generated file formats are unchanged.
+
 ## [1.0.9] - 2026-11-30
 
 ### Added
