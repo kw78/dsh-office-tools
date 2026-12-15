@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { ToolRuntime, assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
-import { apply, Config } from '../src/index.ts'
+import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
+import { apply, Config, inject } from '../src/index.ts'
 import { resolveOfficePath } from '../src/fschannel.ts'
 import { execFor, mountTools, run, testFileSystem } from './harness.ts'
+import { mountRuntime, toolNames } from './runtime.mjs'
 
 interface ToolRegistryLike {
   register(definition: ToolDefinition): () => void
@@ -41,13 +42,13 @@ describe('tool registration', () => {
     }
   })
 
-  test('registers against the real dsh-tools runtime', () => {
+  test('registers against the real dsh-tools runtime', async () => {
     const context = new Context()
     context.provide('systemPrompt', { tools() {}, section() {} })
     context.provide('fs', testFileSystem())
-    new ToolRuntime(context)
-    apply(context)
-    expect(context.tools.schemas().map(schema => schema.name).sort()).toEqual([
+    await mountRuntime(context)
+    const fiber = await context.plugin({ apply, inject })
+    expect(toolNames(context.tools)).toEqual([
       'excel_create',
       'excel_read',
       'excel_update',
@@ -57,6 +58,8 @@ describe('tool registration', () => {
       'word_read',
       'word_update',
     ])
+    await fiber.dispose()
+    expect(toolNames(context.tools)).toEqual([])
   })
 })
 
@@ -82,13 +85,13 @@ describe('enablePptTools config switch', () => {
     }
   })
 
-  test('real runtime honors enablePptTools: false', () => {
+  test('real runtime honors enablePptTools: false', async () => {
     const context = new Context()
     context.provide('systemPrompt', { tools() {}, section() {} })
     context.provide('fs', testFileSystem())
-    new ToolRuntime(context)
-    apply(context, { enablePptTools: false })
-    expect(context.tools.schemas().map(schema => schema.name).sort()).toEqual([
+    await mountRuntime(context)
+    const fiber = await context.plugin({ apply, inject }, { enablePptTools: false })
+    expect(toolNames(context.tools)).toEqual([
       'excel_create',
       'excel_read',
       'excel_update',
@@ -96,6 +99,8 @@ describe('enablePptTools config switch', () => {
       'word_read',
       'word_update',
     ])
+    await fiber.dispose()
+    expect(toolNames(context.tools)).toEqual([])
   })
 
   test('word and excel tools stay fully functional with ppt tools disabled', async () => {

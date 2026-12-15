@@ -52,6 +52,8 @@ jobs:
             cordis-version: '4.0.5'
           - dsh-version: '0.2.2-rc.5'
             cordis-version: '4.1.0'
+          - dsh-version: '0.3.0-rc.2'
+            cordis-version: '4.2.0'
         # compatibility-matrix:end
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +76,14 @@ jobs:
             @deepseek-ai/dsh-sandbox@${DSH_TARGET} @deepseek-ai/dsh-sandbox-policy@${DSH_TARGET} \
             @deepseek-ai/dsh-session-projection@${DSH_TARGET} @deepseek-ai/dsh-tools@${DSH_TARGET} \
             --registry https://registry.npmjs.org
+      # 0.3 projections require sessionData; use real services in the E2E,
+      # rather than stubbing projection state or bypassing tool dispatch.
+      - name: Install session-data services for DSH 0.3
+        if: startsWith(matrix.dsh-version, '0.3.')
+        run: >-
+          pnpm add -D @deepseek-ai/dsh-session-data-persisted@${{ matrix.dsh-version }}
+          @deepseek-ai/dsh-session-store@${{ matrix.dsh-version }}
+          --registry https://registry.npmjs.org
       - run: pnpm run check
       - run: pnpm run test:e2e
 
@@ -96,6 +106,7 @@ jobs:
           @deepseek-ai/dsh-sandbox@next @deepseek-ai/dsh-sandbox-policy@next
           @deepseek-ai/dsh-session-projection@next @deepseek-ai/dsh-tools@next
           @deepseek-ai/dsh-agent@next @deepseek-ai/dsh-llm@next @deepseek-ai/dsh-session@next
+          @deepseek-ai/dsh-session-data-persisted@next @deepseek-ai/dsh-session-store@next
           --registry https://registry.npmjs.org
       - run: pnpm run build
       - run: pnpm run test:e2e
