@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **DSH `0.3.0-rc.3` is declared and CI-tested.** `compatibility.json` gains the release, `^0.3.0-rc.3`, and a matrix row against its required `cordis ~4.2.1`; every peer range, `engines.dsh`, `dshReleases`, `dshWorkshop.dshVersions`, both READMEs, and the real-composition matrix follow through the sync script.
+
+### Changed
+
+- **The development baseline moves to DSH `0.3.0-rc.3` / cordis `4.2.1`.** No runtime source changes were needed. The harness absorbed two test-only API changes: `ToolsService` now resolves entries through a selected root (`setRoot()` / `getAll()`) instead of `schemas()`, and `dsh-session-projection` injects a new `sessionData` service, which the real-composition E2E mounts when the package is present while older DSH lines keep booting without it. The tool-registration test covers both the pre-0.3 and 0.3 query APIs.
+- The README compatibility sentence now says releases outside the declared range are unsupported instead of naming a fixed line, so it no longer needs editing when the range moves.
+
 ## [1.0.9] - 2026-11-30
 
 ### Added

@@ -52,6 +52,8 @@ jobs:
             cordis-version: '4.0.5'
           - dsh-version: '0.2.2-rc.5'
             cordis-version: '4.1.0'
+          - dsh-version: '0.3.0-rc.3'
+            cordis-version: '4.2.1'
         # compatibility-matrix:end
     steps:
       - uses: actions/checkout@v4

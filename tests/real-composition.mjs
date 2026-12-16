@@ -22,14 +22,28 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { env, platform } from 'node:process'
+import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SandboxedFileSystem from '@deepseek-ai/dsh-fs-sandbox'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import { apply } from '../lib/index.js'
+
+// DSH 0.3 added a `sessionData` inject to the projection registry. Resolve
+// that peer from the projection package's own tree so older lines (which do
+// not ship it) keep booting without it.
+let SessionDataService
+try {
+  const requireFromProjection = createRequire(
+    createRequire(import.meta.url).resolve('@deepseek-ai/dsh-session-projection/package.json'),
+  )
+  const entry = requireFromProjection.resolve('@deepseek-ai/dsh-session-data')
+  ;({ SessionDataService } = await import(pathToFileURL(entry).href))
+} catch {}
 
 // Both roots must sit OUTSIDE the platform temp area (`os.tmpdir()`, `/tmp`):
 // workspace-write's writable set includes it, so a session workspace under the
@@ -57,6 +71,7 @@ try {
     context() {},
     getContextOrder() { return 0 },
   })
+  if (SessionDataService !== undefined) ctx.plugin(SessionDataService)
   ctx.plugin(SessionProjectionRegistry)
   ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deployRoot })
   ctx.plugin(SandboxedFileSystem, { cwd: deployRoot })

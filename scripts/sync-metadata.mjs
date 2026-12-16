@@ -59,9 +59,9 @@ const files = [
   ['package.json', json(pkg, pkgSource)],
   ['dsh.plugin.json', json(plugin, pluginSource)],
   ['README.md', replaceBlock(readmeEn, '<!-- compatibility:start -->', '<!-- compatibility:end -->',
-    `Compatibility: \`${range}\`; exact tested releases live in \`package.json\` (\`dsh.compatibility.dshReleases\`). CI exercises ${listEn}. DSH 0.3.x is not declared supported.`)],
+    `Compatibility: \`${range}\`; exact tested releases live in \`package.json\` (\`dsh.compatibility.dshReleases\`). CI exercises ${listEn}. Releases outside this range are not declared supported.`)],
   ['README.zh.md', replaceBlock(readmeZh, '<!-- compatibility:start -->', '<!-- compatibility:end -->',
-    `兼容性：\`${range}\`；逐版本的实测记录见 \`package.json\`（\`dsh.compatibility.dshReleases\`）。CI 验证 ${listZh}，尚未声明支持 DSH 0.3.x。`)],
+    `兼容性：\`${range}\`；逐版本的实测记录见 \`package.json\`（\`dsh.compatibility.dshReleases\`）。CI 验证 ${listZh}；区间之外的 DSH 版本未声明支持。`)],
   ['.github/workflows/ci.yml', replaceBlock(workflow, '# compatibility-matrix:start', '# compatibility-matrix:end', matrix)],
 ]
 
