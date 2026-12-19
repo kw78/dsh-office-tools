@@ -162,5 +162,28 @@ describe('word_update', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  test('does not insert inside paragraph-level section properties', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-office-wu-psect-'))
+    try {
+      const zip = new JSZip()
+      zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types/>')
+      zip.file('word/document.xml',
+        '<?xml version="1.0"?>'
+        + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+        + '<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906"/></w:sectPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p>'
+        + '</w:body></w:document>')
+      await writeFile(join(root, 'section.docx'), await zip.generateAsync({ type: 'nodebuffer' }))
+
+      const tools = mountTools()
+      await run(tools, 'word_update', { path: 'section.docx', paragraphs: ['last'] }, root)
+      const output = await JSZip.loadAsync(await readFile(join(root, 'section.docx')))
+      const xml = await output.file('word/document.xml')!.async('string')
+      expect(xml.indexOf('</w:p><w:p>')).toBeGreaterThan(-1)
+      expect(xml.indexOf('<w:t>first</w:t>')).toBeLessThan(xml.indexOf('<w:t xml:space="preserve">last</w:t>'))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })
 

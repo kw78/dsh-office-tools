@@ -59,6 +59,59 @@ describe('readZip declared-size budgets', () => {
     expect(() => readZip(buffer)).toThrow('not a readable zip archive')
   })
 
+  test('rejects a central entry redirected to a different local filename', async () => {
+    const zip = new JSZip()
+    zip.file('first.xml', 'first')
+    zip.file('other.xml', 'other')
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' })
+    const central = buffer.indexOf(Buffer.from('PK\x01\x02', 'binary'))
+    // Point the first central record at the second local file header.
+    const secondLocal = buffer.indexOf(Buffer.from('PK\x03\x04', 'binary'), 4)
+    buffer.writeUInt32LE(secondLocal, central + 42)
+    const archive = readZip(buffer)
+    expect(() => archive.entryText('first.xml')).toThrow('mismatched local filename')
+  })
+
+  test('rejects a stored entry whose declared size differs from its data', async () => {
+    const zip = new JSZip()
+    zip.file('part.xml', 'content')
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' })
+    const central = buffer.indexOf(Buffer.from('PK\x01\x02', 'binary'))
+    buffer.writeUInt32LE(6, central + 24)
+    const archive = readZip(buffer)
+    expect(() => archive.entryText('part.xml')).toThrow('not its declared 6 bytes')
+  })
+
+  test('rejects a stored entry whose payload fails the central CRC', async () => {
+    const zip = new JSZip()
+    zip.file('part.xml', 'content')
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' })
+    const payload = buffer.indexOf(Buffer.from('content'))
+    buffer[payload] = 'C'.charCodeAt(0)
+    const archive = readZip(buffer)
+    expect(() => archive.entryText('part.xml')).toThrow('CRC-32 integrity check')
+  })
+
+  test('rejects a central directory that overlaps the end record', async () => {
+    const zip = new JSZip()
+    zip.file('part.xml', 'content')
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' })
+    const eocd = buffer.lastIndexOf(Buffer.from('PK\x05\x06', 'binary'))
+    buffer.writeUInt32LE(buffer.readUInt32LE(eocd + 12) + 1, eocd + 12)
+    expect(() => readZip(buffer)).toThrow('inconsistent central directory')
+  })
+
+  test('finds the real end record when the ZIP comment contains its signature', async () => {
+    const zip = new JSZip()
+    zip.file('part.xml', 'content')
+    const base = await zip.generateAsync({ type: 'nodebuffer' })
+    const fakeEnd = Buffer.alloc(22)
+    fakeEnd.write('PK\x05\x06', 0, 'binary')
+    const buffer = Buffer.concat([base, fakeEnd])
+    buffer.writeUInt16LE(fakeEnd.length, base.length - 2)
+    expect(readZip(buffer).entryText('part.xml')).toBe('content')
+  })
+
   test('writer output round-trips through the reader with valid CRCs', async () => {
     const zip = new JSZip()
     zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types/>')

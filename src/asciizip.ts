@@ -357,7 +357,9 @@ export function buildAsciiZip(parts: ZipPart[]): string {
 
 export interface ZipEntryInfo {
   name: string
+  nameBytes: Uint8Array
   method: number
+  crc: number
   compressedSize: number
   uncompressedSize: number
   localOffset: number
@@ -365,11 +367,13 @@ export interface ZipEntryInfo {
 
 export class ZipArchive {
   private readonly bytes: Uint8Array
+  private readonly directoryOffset: number
   readonly entries: ReadonlyMap<string, ZipEntryInfo>
 
-  constructor(bytes: Uint8Array, entries: Map<string, ZipEntryInfo>) {
+  constructor(bytes: Uint8Array, entries: Map<string, ZipEntryInfo>, directoryOffset: number) {
     this.bytes = bytes
     this.entries = entries
+    this.directoryOffset = directoryOffset
   }
 
   has(name: string): boolean {
@@ -393,15 +397,27 @@ export class ZipArchive {
     if (entry === undefined) throw new Error(`zip archive has no "${name}" entry`)
     const view = this.bytes
     const base = entry.localOffset
-    if (base + LOCAL_HEADER_BYTES > view.length
+    if (base + LOCAL_HEADER_BYTES > this.directoryOffset
       || view[base] !== 0x50 || view[base + 1] !== 0x4b || view[base + 2] !== 0x03 || view[base + 3] !== 0x04) {
       throw new Error(`zip entry "${name}" has no local header; the archive is corrupt`)
+    }
+    const flags = readU16(view, base + 6)
+    const method = readU16(view, base + 8)
+    if ((flags & 1) !== 0 || method !== entry.method) {
+      throw new Error(`zip entry "${name}" has an encrypted or mismatched local header`)
     }
     const nameLength = view[base + 26]! | (view[base + 27]! << 8)
     const extraLength = view[base + 28]! | (view[base + 29]! << 8)
     const start = base + LOCAL_HEADER_BYTES + nameLength + extraLength
     const end = start + entry.compressedSize
-    if (end > view.length) throw new Error(`zip entry "${name}" is truncated`)
+    if (nameLength !== entry.nameBytes.length || end > this.directoryOffset) {
+      throw new Error(`zip entry "${name}" has a mismatched or truncated local header`)
+    }
+    for (let index = 0; index < nameLength; index += 1) {
+      if (view[base + LOCAL_HEADER_BYTES + index] !== entry.nameBytes[index]) {
+        throw new Error(`zip entry "${name}" has a mismatched local filename`)
+      }
+    }
     return view.subarray(start, end)
   }
 
@@ -413,8 +429,11 @@ export class ZipArchive {
     const data = entry.method === 0
       ? raw
       : inflateRawSync(raw, { maxOutputLength: entry.uncompressedSize + 1 })
-    if (data.length > entry.uncompressedSize) {
-      throw new Error(`zip entry "${name}" produced more bytes than its declared size; refusing it`)
+    if (data.length !== entry.uncompressedSize) {
+      throw new Error(`zip entry "${name}" produced ${data.length} bytes, not its declared ${entry.uncompressedSize} bytes; refusing it`)
+    }
+    if (crc32(data) !== entry.crc) {
+      throw new Error(`zip entry "${name}" failed its CRC-32 integrity check`)
     }
     return data
   }
@@ -457,14 +476,22 @@ export function readZip(bytes: Uint8Array, limits?: ZipGuardLimits): ZipArchive 
     throw new Error('not a readable zip archive (Office files must be valid .docx/.xlsx/.pptx zips): too short')
   }
   let eocd = -1
+  let malformedEocd = false
   const scanStart = Math.max(0, bytes.length - EOCD_BYTES - 0xffff)
   for (let index = bytes.length - EOCD_BYTES; index >= scanStart; index -= 1) {
-    if (bytes[index] === 0x50 && bytes[index + 1] === 0x4b && bytes[index + 2] === 0x05 && bytes[index + 3] === 0x06) {
-      eocd = index
-      break
+    if (bytes[index] === 0x50 && bytes[index + 1] === 0x4b && bytes[index + 2] === 0x05 && bytes[index + 3] === 0x06
+      && index + EOCD_BYTES + readU16(bytes, index + 20) === bytes.length) {
+      if (readU16(bytes, index + 4) === 0 && readU16(bytes, index + 6) === 0
+        && readU16(bytes, index + 8) === readU16(bytes, index + 10)
+        && readU32(bytes, index + 12) + readU32(bytes, index + 16) === index) {
+        eocd = index
+        break
+      }
+      malformedEocd = true
     }
   }
   if (eocd === -1) {
+    if (malformedEocd) throw new Error('not a readable zip archive: unsupported multi-disk or inconsistent central directory')
     throw new Error('not a readable zip archive (Office files must be valid .docx/.xlsx/.pptx zips): no end-of-central-directory record')
   }
   const entryTotal = readU16(bytes, eocd + 10)
@@ -473,18 +500,17 @@ export function readZip(bytes: Uint8Array, limits?: ZipGuardLimits): ZipArchive 
   if (entryTotal > maxEntries) {
     throw new Error(`zip archive holds ${entryTotal} entries; office tools refuse archives with more than ${maxEntries}`)
   }
-  if (directoryOffset + directorySize > bytes.length) {
-    throw new Error('not a readable zip archive (Office files must be valid .docx/.xlsx/.pptx zips): central directory out of bounds')
-  }
-
   const entries = new Map<string, ZipEntryInfo>()
   let cursor = directoryOffset
+  const directoryEnd = eocd
   for (let count = 0; count < entryTotal; count += 1) {
-    if (cursor + CENTRAL_HEADER_BYTES > bytes.length
+    if (cursor + CENTRAL_HEADER_BYTES > directoryEnd
       || bytes[cursor] !== 0x50 || bytes[cursor + 1] !== 0x4b || bytes[cursor + 2] !== 0x01 || bytes[cursor + 3] !== 0x02) {
       throw new Error('not a readable zip archive (Office files must be valid .docx/.xlsx/.pptx zips): broken central directory entry')
     }
+    const flags = readU16(bytes, cursor + 8)
     const method = readU16(bytes, cursor + 10)
+    const crc = readU32(bytes, cursor + 16)
     const compressedSize = readU32(bytes, cursor + 20)
     const uncompressedSize = readU32(bytes, cursor + 24)
     const nameLength = readU16(bytes, cursor + 28)
@@ -493,7 +519,7 @@ export function readZip(bytes: Uint8Array, limits?: ZipGuardLimits): ZipArchive 
     const localOffset = readU32(bytes, cursor + 42)
     const nameStart = cursor + CENTRAL_HEADER_BYTES
     const nameEnd = nameStart + nameLength
-    if (nameEnd + extraLength + commentLength > bytes.length) {
+    if (nameEnd + extraLength + commentLength > directoryEnd) {
       throw new Error('not a readable zip archive (Office files must be valid .docx/.xlsx/.pptx zips): truncated central directory entry')
     }
     const name = new TextDecoder('utf-8').decode(bytes.subarray(nameStart, nameEnd))
@@ -502,6 +528,9 @@ export function readZip(bytes: Uint8Array, limits?: ZipGuardLimits): ZipArchive 
     if (method !== 0 && method !== 8) {
       throw new Error(`zip entry "${name}" uses unsupported compression method ${method}; office tools accept stored and deflated entries only`)
     }
+    if ((flags & 1) !== 0) {
+      throw new Error(`zip entry "${name}" is encrypted; office tools cannot read encrypted entries`)
+    }
     if (uncompressedSize > maxEntryBytes) {
       throw new Error(`zip entry "${name}" declares ${uncompressedSize} uncompressed bytes; office tools refuse entries above ${maxEntryBytes} bytes`)
     }
@@ -509,7 +538,10 @@ export function readZip(bytes: Uint8Array, limits?: ZipGuardLimits): ZipArchive 
     if (previous !== undefined) {
       throw new Error(`zip archive declares the entry "${name}" twice; refusing it`)
     }
-    entries.set(name, { name, method, compressedSize, uncompressedSize, localOffset })
+    entries.set(name, { name, nameBytes: bytes.subarray(nameStart, nameEnd), method, crc, compressedSize, uncompressedSize, localOffset })
+  }
+  if (cursor !== directoryEnd) {
+    throw new Error('not a readable zip archive: central directory size does not match its entries')
   }
 
   let totalBytes = 0
@@ -519,7 +551,7 @@ export function readZip(bytes: Uint8Array, limits?: ZipGuardLimits): ZipArchive 
       throw new Error(`zip archive declares more than ${maxTotalBytes} uncompressed bytes in total (at least ${totalBytes} after "${entry.name}"); refusing to inflate it`)
     }
   }
-  return new ZipArchive(bytes, entries)
+  return new ZipArchive(bytes, entries, directoryOffset)
 }
 
 /**
@@ -552,10 +584,15 @@ export function readZipXmlPart(zip: ZipArchive, name: string): string | null {
 export function asciiPartsOf(zip: ZipArchive): ZipPart[] {
   const parts: ZipPart[] = []
   for (const name of zip.entryNames()) {
-    if (!zip.entryIsAsciiSafe(name)) {
+    const content = zip.entryText(name)
+    // TextDecoder replaces malformed UTF-8 with U+FFFD, which also fails the
+    // ASCII guard. Valid ASCII bytes round-trip through this decode exactly.
+    try {
+      assertAscii(content, `zip entry "${name}"`)
+    } catch {
       throw new Error(`zip entry "${name}" contains binary (non-ASCII) bytes; this rewrite path publishes through the official UTF-8 text channel and cannot round-trip binary parts`)
     }
-    parts.push({ name, content: zip.entryText(name) })
+    parts.push({ name, content })
   }
   return parts
 }

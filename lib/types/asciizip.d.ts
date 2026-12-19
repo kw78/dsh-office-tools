@@ -45,15 +45,18 @@ export interface ZipPart {
 export declare function buildAsciiZip(parts: ZipPart[]): string;
 export interface ZipEntryInfo {
     name: string;
+    nameBytes: Uint8Array;
     method: number;
+    crc: number;
     compressedSize: number;
     uncompressedSize: number;
     localOffset: number;
 }
 export declare class ZipArchive {
     private readonly bytes;
+    private readonly directoryOffset;
     readonly entries: ReadonlyMap<string, ZipEntryInfo>;
-    constructor(bytes: Uint8Array, entries: Map<string, ZipEntryInfo>);
+    constructor(bytes: Uint8Array, entries: Map<string, ZipEntryInfo>, directoryOffset: number);
     has(name: string): boolean;
     entryNames(): string[];
     entryCount(): number;

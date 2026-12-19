@@ -12,7 +12,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { buildAsciiZip, readZip, readZipXmlPart, type ZipPart } from '../asciizip.ts'
+import { asciiPartsOf, buildAsciiZip, readZip, readZipXmlPart } from '../asciizip.ts'
 import type { FsContext } from '../fschannel.ts'
 import { readOfficeBytes, resolveOfficePath, resolveWritePolicy, saveOfficeText } from '../fschannel.ts'
 import { FILE_RESULT_SCHEMA } from './shared.ts'
@@ -104,17 +104,9 @@ export function registerWordUpdate(ctx: Context & FsContext): () => void {
       }
       const fragment = buildAppendFragment(args)
       const updated = appendBeforeSectPr(documentXml, fragment)
-      const parts: ZipPart[] = []
-      for (const name of zip.entryNames()) {
-        if (name === 'word/document.xml') {
-          parts.push({ name, content: updated })
-          continue
-        }
-        if (!zip.entryIsAsciiSafe(name)) {
-          throw new Error(`zip entry "${name}" contains binary (non-ASCII) bytes; the update path re-publishes through the official UTF-8 text channel and cannot round-trip binary parts`)
-        }
-        parts.push({ name, content: zip.entryText(name) })
-      }
+      const parts = asciiPartsOf(zip).map(part => part.name === 'word/document.xml'
+        ? { name: part.name, content: updated }
+        : part)
       const text = buildAsciiZip(parts)
       exec.signal.throwIfAborted()
       const sizeBytes = await saveOfficeText(exec, ctx, target.target, text, writePolicy)

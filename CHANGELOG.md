@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- Reject malformed Office ZIP packages when central-directory entries disagree with their local headers, declared inflated size, or CRC-32. Validate directory boundaries and refuse encrypted entries before reading content.
+- Insert `word_update` content before a section-properties element only when it is the trailing body element. Paragraph-level section properties no longer cause content to be inserted inside an existing paragraph.
+
+### Performance
+
+- Decode each retained ZIP part once during ASCII-safe rewrites instead of inflating it separately for validation and serialization.
+
 ## [1.0.10] - 2026-12-16
 
 ### Added

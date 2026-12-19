@@ -345,10 +345,17 @@ export function buildAppendFragment(args: WordUpdateArgs): string {
  * child), or before `</w:body>` when the document has no section properties.
  */
 export function appendBeforeSectPr(documentXml: string, addition: string): string {
-  const sectStart = documentXml.lastIndexOf('<w:sectPr')
-  const closeStart = sectStart !== -1 ? -1 : documentXml.lastIndexOf('</w:body>')
-  const splitAt = sectStart !== -1 ? sectStart : closeStart
-  if (splitAt === -1) throw new Error('word/document.xml has no </w:body>; refusing to modify it')
+  const bodyClose = documentXml.lastIndexOf('</w:body>')
+  const bodyOpen = documentXml.lastIndexOf('<w:body', bodyClose)
+  const bodyStart = bodyOpen === -1 ? -1 : documentXml.indexOf('>', bodyOpen) + 1
+  if (bodyClose === -1 || bodyStart <= bodyOpen || bodyStart > bodyClose) {
+    throw new Error('word/document.xml has no valid <w:body>; refusing to modify it')
+  }
+  // A paragraph can carry its own <w:sectPr> in <w:pPr>. Only the section
+  // properties at the END of the body are the insertion boundary.
+  const body = documentXml.slice(bodyStart, bodyClose)
+  const trailingSection = /<w:sectPr\b[^>]*(?:\/>|>[\s\S]*?<\/w:sectPr>)\s*$/.exec(body)
+  const splitAt = trailingSection === null ? bodyClose : bodyStart + trailingSection.index
   const pieces = [documentXml.slice(0, splitAt), addition, documentXml.slice(splitAt)]
   return pieces.join('')
 }
