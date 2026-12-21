@@ -21,29 +21,15 @@
  *   pnpm run test:e2e
  */
 
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { access, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { env, platform } from 'node:process'
-import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SandboxedFileSystem from '@deepseek-ai/dsh-fs-sandbox'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountRuntime } from './runtime.mjs'
 import { apply } from '../lib/index.js'
-
-// DSH 0.3 added a `sessionData` inject to the projection registry. Resolve
-// that peer from the projection package's own tree so older lines (which do
-// not ship it) keep booting without it.
-let SessionDataService
-try {
-  const requireFromProjection = createRequire(
-    createRequire(import.meta.url).resolve('@deepseek-ai/dsh-session-projection/package.json'),
-  )
-  const entry = requireFromProjection.resolve('@deepseek-ai/dsh-session-data')
-  ;({ SessionDataService } = await import(pathToFileURL(entry).href))
-} catch {}
 
 // Both roots must sit OUTSIDE the platform temp area (`os.tmpdir()`, `/tmp`):
 // workspace-write's writable set includes it, so a session workspace under the
@@ -58,6 +44,8 @@ const deployRoot = await mkdtemp(join(scratch, 'dsh-rc-deploy-'))
 const sessionRoot = await mkdtemp(join(scratch, 'dsh-rc-session-'))
 
 let failures = 0
+let context
+let sessionData
 const check = (ok, label) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)
   if (!ok) failures++
@@ -65,17 +53,24 @@ const check = (ok, label) => {
 
 try {
   const ctx = new Context()
+  context = ctx
   ctx.provide('systemPrompt', {
     tools() {},
     section() {},
     context() {},
     getContextOrder() { return 0 },
   })
-  if (SessionDataService !== undefined) ctx.plugin(SessionDataService)
+  // 0.3 projections are backed by the real session-data service. Loading it
+  // only on that line keeps this fixture runnable on all supported hosts.
+  const modern = SessionProjectionRegistry.inject?.includes('sessionData')
+  if (modern) {
+    const { default: PersistedSessionDataService } = await import('@deepseek-ai/dsh-session-data-persisted')
+    ctx.plugin(PersistedSessionDataService)
+  }
   ctx.plugin(SessionProjectionRegistry)
   ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deployRoot })
   ctx.plugin(SandboxedFileSystem, { cwd: deployRoot })
-  new ToolRuntime(ctx)
+  await mountRuntime(ctx)
 
   const definitions = new Map()
   const collectingCtx = new Proxy(ctx, {
@@ -83,8 +78,12 @@ try {
       if (prop === 'tools') {
         return {
           register(definition) {
+            const unregister = ctx.tools.register(definition)
             definitions.set(definition.name, definition)
-            return () => definitions.delete(definition.name)
+            return () => {
+              unregister()
+              definitions.delete(definition.name)
+            }
           },
         }
       }
@@ -104,7 +103,9 @@ try {
     if (ready || Date.now() > deadline) break
     await new Promise(resolve => setTimeout(resolve, 20))
   }
-  if (definitions.size !== 8) throw new Error(`only ${definitions.size} tools registered (services: fs=${ctx.get('fs') !== undefined}, policy=${ctx.get('sandboxPolicy') !== undefined})`)
+  if (definitions.size !== 8 || ctx.get('fs') === undefined || ctx.get('sandboxPolicy') === undefined) {
+    throw new Error(`services not ready: tools=${definitions.size}, fs=${ctx.get('fs') !== undefined}, policy=${ctx.get('sandboxPolicy') !== undefined}`)
+  }
 
   const exec = {
     signal: new AbortController().signal,
@@ -126,7 +127,24 @@ try {
     arguments: {},
   }
 
+  if (modern) {
+    const { Session } = await import('@deepseek-ai/dsh-session-store')
+    sessionData = await ctx.sessionData.create('e2e-session', { cwd: sessionRoot })
+    exec.agent.session = Session.fromData(sessionData, { mode: 'create' })
+  }
+
+  let callId = 0
   const run = async (name, args) => {
+    if (modern) {
+      const batch = await ctx.tools.execute({
+        agent: exec.agent,
+        signal: exec.signal,
+        calls: [{ type: 'tool_call', id: `e2e-${++callId}`, name, arguments: args }],
+      })
+      const result = batch.results[0]?.result
+      if (result?.isError !== false) throw new Error(JSON.stringify(result))
+      return result.value
+    }
     const tool = definitions.get(name)
     if (tool === undefined) throw new Error(`tool ${name} not registered`)
     return tool.execute(args, exec)
@@ -156,6 +174,20 @@ try {
   const ppt = await run('ppt_read', { path: 'deck.pptx' })
   check((ppt.slideCount ?? ppt.slides?.length ?? 0) >= 1, 'ppt_read round-trips the deck')
 
+  if (modern) {
+    exec.agent.session.append('sandbox/mode', { mode: 'read-only' })
+    try {
+      await run('word_create', { path: 'readonly.docx', paragraphs: ['must not be written'] })
+      check(false, 'read-only session: expected write refusal')
+    } catch (error) {
+      check(/FS_SANDBOX_DENIED|file access denied/.test(String(error)), 'read-only session refuses writes through native dispatch')
+    }
+    check(!await access(join(sessionRoot, 'readonly.docx')).then(() => true, () => false), 'read-only refusal leaves no output file')
+    const readable = await run('word_read', { path: 'report.docx' })
+    check(readable.text.includes('hello'), 'read-only session still reads existing documents')
+    exec.agent.session.append('sandbox/mode', { mode: 'workspace-write' })
+  }
+
   // The fence itself is still live: an absolute path outside every writable
   // root (session workspace, deployment default, and the temp areas) is refused.
   const outside = await mkdtemp(join(scratch, 'dsh-rc-outside-'))
@@ -175,6 +207,8 @@ try {
   console.error('real-composition E2E crashed:', error)
   process.exitCode = 1
 } finally {
+  await sessionData?.close()
+  await context?.fiber.dispose()
   await rm(deployRoot, { recursive: true, force: true }).catch(() => {})
   await rm(sessionRoot, { recursive: true, force: true }).catch(() => {})
 }

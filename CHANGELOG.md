@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- DSH `0.3.0-rc.2` compatibility and a Cordis `4.2.0` CI row alongside the retained `0.3.0-rc.3` / Cordis `4.2.1` development baseline.
+
+### Changed
+
+- Test all eight tools through native dispatch on DSH 0.3, including read-only write refusal and successful reads, and verify registration cleanup with PPT enabled and disabled.
+- Declare the real session-data and Session test services in development dependencies and the lockfile so the rc.3 E2E works after a clean install. Older-version CI installs omit these 0.3-only services.
+
 ### Fixed
 
 - Reject malformed Office ZIP packages when central-directory entries disagree with their local headers, declared inflated size, or CRC-32. Validate directory boundaries and refuse encrypted entries before reading content.
