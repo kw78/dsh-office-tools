@@ -354,8 +354,21 @@ export function appendBeforeSectPr(documentXml: string, addition: string): strin
   // A paragraph can carry its own <w:sectPr> in <w:pPr>. Only the section
   // properties at the END of the body are the insertion boundary.
   const body = documentXml.slice(bodyStart, bodyClose)
-  const trailingSection = /<w:sectPr\b[^>]*(?:\/>|>[\s\S]*?<\/w:sectPr>)\s*$/.exec(body)
-  const splitAt = trailingSection === null ? bodyClose : bodyStart + trailingSection.index
+  // Track nested section revisions without matching across sibling sections.
+  let depth = 0
+  let sectionStart = -1
+  let sectionEnd = -1
+  for (const tag of body.matchAll(/<\/?w:sectPr\b[^>]*>/g)) {
+    if (tag[0].startsWith('</')) depth--
+    else {
+      if (depth === 0) sectionStart = tag.index
+      if (!tag[0].endsWith('/>')) depth++
+    }
+    if (depth < 0) break
+    if (depth === 0) sectionEnd = tag.index + tag[0].length
+  }
+  if (depth !== 0) throw new Error('unbalanced w:sectPr in word/document.xml; refusing to modify it')
+  const splitAt = sectionEnd >= 0 && body.slice(sectionEnd).trim() === '' ? bodyStart + sectionStart : bodyClose
   const pieces = [documentXml.slice(0, splitAt), addition, documentXml.slice(splitAt)]
   return pieces.join('')
 }
